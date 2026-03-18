@@ -1,0 +1,45 @@
+{
+    "system": {
+        "log_level": "DEBUG",
+        "results_dir": "results",
+        "logs_dir": "logs",
+        "gemini_api_key": ""
+    },
+    "modules": {
+        "lan_scan": {
+            "enabled": true,
+            "interface": "eth0",
+            "timeout": 30
+        },
+        "wifi_audit": {
+            "enabled": true,
+            "interface": "wlan1"
+        },
+        "bluetooth_recon": {
+            "enabled": true,
+            "interface": "hci0",
+            "timeout": 20
+        },
+        "passive_monitor": {
+            "enabled": true,
+            "interface": "eth0",
+            "duration": 60
+        },
+        "arp_monitor": {
+            "enabled": true,
+            "interface": "eth0",
+            "duration": 120
+        },
+        "tls_audit": {
+            "enabled": true,
+            "default_target": ""
+        }
+    },
+    "dashboard": {
+        "port": 5050,
+        "host": "0.0.0.0"
+    },
+    "api_keys": {
+        "google_gemini_key": ""
+    }
+}

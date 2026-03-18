@@ -1,0 +1,5 @@
+python-nmap==0.7.1
+scapy==2.7.0
+pymetasploit3==1.0.3
+google-generativeai==0.3.1
+Flask>=3.0.0
