@@ -11,7 +11,18 @@ if PROJECT_ROOT not in sys.path:
 from core.event_bus import event_bus
 from core.app_state import state
 from core.controller import controller
-from modules import lan_scan, wifi_audit, bluetooth_recon, pentest_tools, anomaly_detect, dashboard, passive_monitor, arp_monitor, tls_audit
+from modules import (
+    lan_scan,
+    wifi_audit,
+    bluetooth_recon,
+    pentest_tools,
+    anomaly_detect,
+    dashboard,
+    passive_monitor,
+    arp_monitor,
+    tls_audit,
+    exposure_analysis
+)
 from utils.report_generator import generate_report
 
 app = Flask(__name__, template_folder='../templates', static_folder='../static')
@@ -34,6 +45,7 @@ MODULES = {
     "WiFi Audit": wifi_audit.run,
     "Bluetooth Recon": bluetooth_recon.run,
     "TLS Audit": tls_audit.run,
+    "Exposure Analysis": exposure_analysis.run,
     "Pentest Toolkit": pentest_tools.run,
     "Anomaly Detection": anomaly_detect.run,
     "Reports": dashboard.run
@@ -42,6 +54,7 @@ MODULES = {
 def log_to_web(msg: str):
     """Callback for controller modules to log to the web UI"""
     api_state["logs"].append(msg)
+
     # Keep last 100 logs to prevent memory leak
     if len(api_state["logs"]) > 100:
         api_state["logs"] = api_state["logs"][-100:]

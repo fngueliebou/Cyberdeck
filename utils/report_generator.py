@@ -23,6 +23,50 @@ class ReportGenerator:
         text = str(value).strip()
         return escape(text) if text else "-"
 
+    # For Exposure analysis
+    def _level_color(self, level: str) -> str:
+        value = str(level).upper()
+        if value == "CRITICAL":
+            return "#f87171"
+        if value == "HIGH":
+            return "#fb923c"
+        if value == "MEDIUM":
+            return "#fbbf24"
+        return "#34d399"
+
+    def _severity_bg(self, severity: str) -> str:
+        value = str(severity).lower()
+        if value == "critical":
+            return "rgba(248, 113, 113, 0.30)"
+        if value == "high":
+            return "rgba(251, 146, 60, 0.28)"
+        if value == "medium":
+            return "rgba(251, 191, 36, 0.24)"
+        return "rgba(52, 211, 153, 0.18)"
+
+    def _build_bar_rows(self, items, color="var(--accent)") -> str:
+        pairs = [(str(label), int(value)) for label, value in items if value is not None]
+        if not pairs:
+            return "<p class='muted'>No chart data available.</p>"
+
+        max_value = max(value for _, value in pairs) or 1
+        rows = []
+
+        for label, value in pairs:
+            width = max(8, int((value / max_value) * 100))
+            rows.append(
+                f"""
+                <div style="display:grid;grid-template-columns:220px 1fr 60px;gap:12px;align-items:center;margin-bottom:10px;">
+                    <div style="color:var(--text-main);font-size:0.92rem;">{self._clean_text(label)}</div>
+                    <div style="background:rgba(255,255,255,0.05);border:1px solid var(--border);height:14px;border-radius:999px;overflow:hidden;">
+                        <div style="height:100%;width:{width}%;background:{color};box-shadow:0 0 14px rgba(79,209,197,0.25);"></div>
+                    </div>
+                    <div style="text-align:right;color:var(--accent);font-weight:700;">{value}</div>
+                </div>
+                """
+            )
+        return "".join(rows)
+
     # ------------------------------------------------------------------
     # Shared helpers
     # ------------------------------------------------------------------
@@ -208,7 +252,7 @@ class ReportGenerator:
             <h2>TLS Audit Summary</h2>
             <div class="metric-grid">
                 <div class="metric"><span class="label">Hosts Audited</span><span class="value">{audited}</span></div>
-                <div class="metric"><span class="label">Reachable</span><span class="value">{reachable}</span></div>
+                <div class="metric"><span class="label">Reachable</span><span class="value" style="color:{'#34d399' if reachable else '#f87171'}">{reachable}/{audited}</span></div>
                 <div class="metric"><span class="label">Issues Found</span><span class="value" style="color:{'#f87171' if vuln_count else '#34d399'}">{vuln_count}</span></div>
             </div>
         </section>
@@ -628,6 +672,189 @@ class ReportGenerator:
         """
 
     # ------------------------------------------------------------------
+    # Exposure analysis
+    # ------------------------------------------------------------------
+
+    def _build_exposure_analysis_html(self, data: Dict[str, Any]) -> str:
+        payload = data.get("data", {})
+        summary = payload.get("summary", {})
+        assets = payload.get("assets", []) if isinstance(payload.get("assets", []), list) else []
+        category_scores = payload.get("category_scores", {})
+        service_distribution = payload.get("service_distribution", [])
+        heatmap = payload.get("heatmap", {})
+        wireless_findings = payload.get("wireless_findings", [])
+        bluetooth_findings = payload.get("bluetooth_findings", [])
+        arp_findings = payload.get("arp_findings", [])
+        traffic_findings = payload.get("traffic_findings", [])
+        anomaly_findings = payload.get("anomaly_findings", [])
+
+        asset_chart = [(a.get("ip", "-"), a.get("score", 0)) for a in assets[:10]]
+        category_chart = [
+            ("Service", category_scores.get("service", 0)),
+            ("TLS", category_scores.get("tls", 0)),
+            ("WiFi", category_scores.get("wifi", 0)),
+            ("Bluetooth", category_scores.get("bluetooth", 0)),
+            ("ARP", category_scores.get("arp", 0)),
+            ("Traffic", category_scores.get("traffic", 0)),
+            ("Anomaly", category_scores.get("anomaly", 0)),
+        ]
+        service_chart = [(item.get("label", "-"), item.get("count", 0)) for item in service_distribution]
+
+        asset_rows = []
+        for asset in assets:
+            risk_ports = ", ".join(str(p) for p in asset.get("risk_ports", [])) or "-"
+            factors = "".join(
+                f"<span class='chip'>{self._clean_text(f)}</span>"
+                for f in asset.get("risk_factors", [])[:6]
+            ) or "<span class='chip chip-empty'>No major factors</span>"
+
+            asset_rows.append(
+                f"""
+                <tr>
+                    <td><code>{self._clean_text(asset.get('ip', '-'))}</code></td>
+                    <td>{self._clean_text(asset.get('hostname', '-'))}</td>
+                    <td>{self._clean_text(asset.get('vendor', 'Unknown'))}</td>
+                    <td>{self._clean_text(asset.get('service_count', 0))}</td>
+                    <td>{self._clean_text(risk_ports)}</td>
+                    <td style="color:{self._level_color(asset.get('level', 'LOW'))};font-weight:700;">
+                        {self._clean_text(asset.get('score', 0))} / {self._clean_text(asset.get('level', 'LOW'))}
+                    </td>
+                    <td><div class="chips">{factors}</div></td>
+                </tr>
+                """
+            )
+
+        if not asset_rows:
+            asset_rows.append("<tr><td colspan='7' class='muted'>No asset data available.</td></tr>")
+
+        heatmap_rows = []
+        for row in heatmap.get("rows", []):
+            cells = []
+            for dim in heatmap.get("dimensions", []):
+                severity = row.get("values", {}).get(dim, "low")
+                cells.append(
+                    f"<td style='background:{self._severity_bg(severity)};text-transform:uppercase;font-weight:700;'>"
+                    f"{self._clean_text(severity)}</td>"
+                )
+            heatmap_rows.append(
+                f"<tr><td><code>{self._clean_text(row.get('asset', '-'))}</code></td>{''.join(cells)}</tr>"
+            )
+
+        if not heatmap_rows:
+            heatmap_rows.append("<tr><td colspan='6' class='muted'>No heatmap data available.</td></tr>")
+
+        def _render_simple_table(title: str, rows: List[str], headers: str) -> str:
+            body = "".join(rows) if rows else f"<tr><td colspan='3' class='muted'>No {self._clean_text(title).lower()}.</td></tr>"
+            return f"""
+            <section class="card">
+                <h2>{self._clean_text(title)}</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>{headers}</thead>
+                        <tbody>{body}</tbody>
+                    </table>
+                </div>
+            </section>
+            """
+
+        wireless_rows = [
+            f"<tr><td>{self._clean_text(x.get('ssid', '-'))}</td><td>{self._clean_text(x.get('crypto', '-'))}</td><td style='color:{self._level_color(x.get('severity', 'LOW'))}'>{self._clean_text(x.get('severity', 'LOW'))}</td></tr>"
+            for x in wireless_findings[:10]
+        ]
+        bluetooth_rows = [
+            f"<tr><td>{self._clean_text(x.get('name', '-'))}</td><td><code>{self._clean_text(x.get('mac', '-'))}</code></td><td>{self._clean_text(x.get('severity', 'LOW'))}</td></tr>"
+            for x in bluetooth_findings[:10]
+        ]
+        arp_rows = [
+            f"<tr><td><code>{self._clean_text(x.get('ip', '-'))}</code></td><td>{self._clean_text(x.get('detail', '-'))}</td><td>{self._clean_text(x.get('severity', 'HIGH'))}</td></tr>"
+            for x in arp_findings[:10]
+        ]
+        traffic_rows = [
+            f"<tr><td>{self._clean_text(x.get('proto', '-'))}</td><td>{self._clean_text(x.get('detail', '-'))}</td><td>{self._clean_text(x.get('severity', 'MEDIUM'))}</td></tr>"
+            for x in traffic_findings[:10]
+        ]
+        anomaly_rows = [
+            f"<tr><td>{self._clean_text(x.get('rule', '-'))}</td><td>{self._clean_text(x.get('detail', '-'))}</td><td>{self._clean_text(x.get('severity', 'LOW'))}</td></tr>"
+            for x in anomaly_findings[:10]
+        ]
+
+        overall_color = self._level_color(summary.get("overall_level", "LOW"))
+
+        return self._header_card(data) + f"""
+        <section class="card">
+            <h2>Exposure Summary</h2>
+            <div class="metric-grid">
+                <div class="metric"><span class="label">Total Assets</span><span class="value">{self._clean_text(summary.get('total_assets', 0))}</span></div>
+                <div class="metric"><span class="label">Critical Assets</span><span class="value" style="color:#f87171">{self._clean_text(summary.get('critical_assets', 0))}</span></div>
+                <div class="metric"><span class="label">High Assets</span><span class="value" style="color:#fb923c">{self._clean_text(summary.get('high_assets', 0))}</span></div>
+                <div class="metric"><span class="label">Open Ports</span><span class="value">{self._clean_text(summary.get('total_open_ports', 0))}</span></div>
+                <div class="metric"><span class="label">High-Risk Ports</span><span class="value" style="color:#fb923c">{self._clean_text(summary.get('high_risk_ports', 0))}</span></div>
+                <div class="metric"><span class="label">Overall Posture</span><span class="value" style="color:{overall_color}">{self._clean_text(summary.get('overall_score', 0))} / {self._clean_text(summary.get('overall_level', 'LOW'))}</span></div>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>Most Exposed Assets</h2>
+            {self._build_bar_rows(asset_chart, color="#f97316")}
+        </section>
+
+        <section class="card">
+            <h2>Exposure by Category</h2>
+            {self._build_bar_rows(category_chart, color="#4fd1c5")}
+        </section>
+
+        <section class="card">
+            <h2>Service Distribution</h2>
+            {self._build_bar_rows(service_chart, color="#93c5fd")}
+        </section>
+
+        <section class="card">
+            <h2>Asset Ranking</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>IP</th>
+                            <th>Hostname</th>
+                            <th>Vendor</th>
+                            <th>Services</th>
+                            <th>Risk Ports</th>
+                            <th>Score</th>
+                            <th>Top Risk Factors</th>
+                        </tr>
+                    </thead>
+                    <tbody>{''.join(asset_rows)}</tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>Exposure Heatmap</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Asset</th>
+                            <th>Service</th>
+                            <th>TLS</th>
+                            <th>ARP</th>
+                            <th>Traffic</th>
+                            <th>Anomaly</th>
+                        </tr>
+                    </thead>
+                    <tbody>{''.join(heatmap_rows)}</tbody>
+                </table>
+            </div>
+        </section>
+
+        {_render_simple_table("Wireless Findings", wireless_rows, "<tr><th>SSID</th><th>Crypto</th><th>Severity</th></tr>")}
+        {_render_simple_table("Bluetooth Findings", bluetooth_rows, "<tr><th>Name</th><th>MAC</th><th>Severity</th></tr>")}
+        {_render_simple_table("ARP Findings", arp_rows, "<tr><th>IP</th><th>Detail</th><th>Severity</th></tr>")}
+        {_render_simple_table("Traffic Findings", traffic_rows, "<tr><th>Proto</th><th>Detail</th><th>Severity</th></tr>")}
+        {_render_simple_table("Anomaly Findings", anomaly_rows, "<tr><th>Rule</th><th>Detail</th><th>Severity</th></tr>")}
+        """ + self._errors_card(data)
+
+    # ------------------------------------------------------------------
     # Dispatcher
     # ------------------------------------------------------------------
 
@@ -643,7 +870,9 @@ class ReportGenerator:
             "passive monitor":  "passive_monitor",
             "arp monitor":      "arp_monitor",
             "tls audit":        "tls_audit",
+            "exposure analysis": "exposure_analysis",
         }
+
         module = display_name_map.get(module, module)
         dispatch = {
             "wifi_audit":       self._build_wifi_html,
@@ -654,6 +883,7 @@ class ReportGenerator:
             "pentest_tools":    self._build_pentest_html,
             "anomaly_detect":   self._build_anomaly_detect_html,
             "passive_monitor":  self._build_passive_html,
+            "exposure_analysis": self._build_exposure_analysis_html,
         }
         if module in dispatch:
             return dispatch[module](data)

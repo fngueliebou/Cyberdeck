@@ -20,7 +20,6 @@ def _emit(callback, message):
 def _run_cmd(cmd, timeout=5):
 
     # Execute command safely without interactive stdin.
-
     return subprocess.run(
         cmd,
         stdin=subprocess.DEVNULL,
@@ -32,6 +31,26 @@ def _run_cmd(cmd, timeout=5):
 
 def _path_exists(path):
     return os.path.exists(path)
+
+def _get_device_info(mac, timeout=5):
+    """Query bluetoothctl info for RSSI and device class/icon."""
+    try:
+        result = _run_cmd(["bluetoothctl", "info", mac], timeout=timeout)
+        if result.returncode != 0:
+            return "N/A", "Unknown"
+        rssi = "N/A"
+        device_class = "Unknown"
+        for line in result.stdout.splitlines():
+            line = line.strip()
+            if line.startswith("RSSI:"):
+                rssi = line.split(":", 1)[1].strip()
+            elif line.startswith("Icon:"):
+                device_class = line.split(":", 1)[1].strip().replace("-", " ").title()
+            elif line.startswith("Class:") and device_class == "Unknown":
+                device_class = line.split(":", 1)[1].strip()
+        return rssi, device_class
+    except Exception:
+        return "N/A", "Unknown"
 
 def run(config, callback=None, **kwargs):
     module_name = "bluetooth_recon"
@@ -141,99 +160,124 @@ def run(config, callback=None, **kwargs):
 
     _emit(callback, f"[+] Controller detected:\n{controllers_output}")
 
-    # 5) Power on controller
+    # 5-7) Single bluetoothctl session: power on -> scan on -> wait -> devices -> scan off
+    # Using one persistent session is critical — if bluetoothctl exits between
+    # "scan on" and "devices", the daemon stops scanning and finds nothing.
 
-    _emit(callback, "[*] Powering on Bluetooth controller...")
+    wait_time = max(3, scan_duration)
+    _emit(callback, f"[*] Starting active Bluetooth scan for {wait_time}s (single session)...")
+
+    bt_output = ""
     try:
-        power_on = _run_cmd(["bluetoothctl", "power", "on"], timeout=5)
-        if power_on.returncode != 0:
-            logger.warning(f"Could not power on Bluetooth controller: {power_on.stderr.strip()}")
-            _emit(callback, f"[!] Warning: Could not power on controller: {power_on.stderr.strip()}")
-    except Exception as e:
-        logger.warning(f"Error while powering on controller: {e}")
-        _emit(callback, f"[!] Warning: Error while powering on controller: {e}")
+        proc = subprocess.Popen(
+            ["bluetoothctl"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True
+        )
+        proc.stdin.write("power on\n")
+        proc.stdin.write("scan on\n")
+        proc.stdin.flush()
 
-    # 6) Start scan
+        time.sleep(wait_time)
 
-    _emit(callback, "[*] Starting active Bluetooth scan...")
-    try:
-        scan_on = _run_cmd(["bluetoothctl", "scan", "on"], timeout=5)
-        if scan_on.returncode != 0:
-            logger.warning(f"Could not start active scan: {scan_on.stderr.strip()}")
-            _emit(callback, f"[!] Warning: Could not start active scan: {scan_on.stderr.strip()}")
-    except Exception as e:
-        logger.warning(f"Error while starting scan: {e}")
-        _emit(callback, f"[!] Warning: Error while starting scan: {e}")
+        # Wait extra 10s for name resolution packets to come back
+        time.sleep(10)
 
-    # Allow some discovery time
-    wait_time = max(3, min(scan_duration, 10))
-    _emit(callback, f"[*] Scanning for nearby Bluetooth devices for {wait_time}s...")
-    time.sleep(wait_time)
+        proc.stdin.write("devices\n")
+        proc.stdin.flush()
+        time.sleep(1)
 
-    # 7) Read discovered devices
+        proc.stdin.write("scan off\n")
+        proc.stdin.write("quit\n")
+        proc.stdin.flush()
 
-    _emit(callback, "[*] Querying discovered Bluetooth devices...")
-    try:
-        devices_proc = _run_cmd(["bluetoothctl", "devices"], timeout=5)
+        bt_output, _ = proc.communicate(timeout=wait_time + 25)
+
     except subprocess.TimeoutExpired:
-        error_msg = "Timed out while reading discovered Bluetooth devices."
+        proc.kill()
+        error_msg = "bluetoothctl session timed out during scan."
         logger.error(error_msg)
         _emit(callback, f"[!] {error_msg}")
-        try:
-            _run_cmd(["bluetoothctl", "scan", "off"], timeout=5)
-        except Exception:
-            pass
         return create_result(module_name, "error", errors=[error_msg])
+
     except Exception as e:
-        error_msg = f"Failed to read discovered Bluetooth devices: {str(e)}"
-        logger.error(error_msg)
-        _emit(callback, f"[!] {error_msg}")
-        try:
-            _run_cmd(["bluetoothctl", "scan", "off"], timeout=5)
-        except Exception:
-            pass
-        return create_result(module_name, "error", errors=[error_msg])
-
-    # Stop scan
-    try:
-        _run_cmd(["bluetoothctl", "scan", "off"], timeout=5)
-    except Exception:
-        pass
-
-    if devices_proc.returncode != 0:
-        error_msg = f"bluetoothctl devices failed: {devices_proc.stderr.strip() or 'unknown error'}"
+        error_msg = f"Failed to run bluetoothctl session: {str(e)}"
         logger.error(error_msg)
         _emit(callback, f"[!] {error_msg}")
         return create_result(module_name, "error", errors=[error_msg])
 
-    # 8) Parse results
+        # 8) Parse results from scan output
+        #  Bluetoothctl emits these event lines during a session:
+        #   [NEW] Device AA:BB:CC Name — device first seen
+        #   [CHG] Device AA:BB:CC Name: X — name resolved
+        #   [CHG] Device AA:BB:CC RSSI: -67 — signal strength update
+        #   Device AA:BB:CC Name — from "devices" command
+
+    seen_macs = {}  # mac -> {"name": str, "rssi": str}
+
+    for line in bt_output.splitlines():
+        line = line.strip()
+
+        # New device discovered
+        for prefix in ("[NEW] Device ", "Device "):
+            if prefix in line:
+                after = line[line.index(prefix) + len(prefix):]
+                parts = after.split(" ", 1)
+                if len(parts) == 2:
+                    mac, name = parts[0].strip(), parts[1].strip()
+                    if mac not in seen_macs:
+                            seen_macs[mac] = {"name": name, "rssi": "N/A"}
+                break
+
+        # Name resolved for existing device
+        if "[CHG] Device " in line and " Name: " in line:
+            after = line[line.index("[CHG] Device ") + len("[CHG] Device "):]
+            parts = after.split(" ", 1)
+            if len(parts) == 2:
+                mac = parts[0].strip()
+                name = parts[1].replace("Name: ", "", 1).strip()
+                if mac in seen_macs and name and name != mac:
+                    seen_macs[mac]["name"] = name
+
+        # RSSI update for existing device
+        if "[CHG] Device " in line and " RSSI: " in line:
+            after = line[line.index("[CHG] Device ") + len("[CHG] Device "):]
+            parts = after.split(" ", 1)
+            if len(parts) == 2:
+                mac = parts[0].strip()
+                rssi_val = parts[1].replace("RSSI: ", "", 1).strip()
+                if mac in seen_macs:
+                    seen_macs[mac]["rssi"] = rssi_val
 
     scan_results = []
 
-    for line in devices_proc.stdout.splitlines():
-        line = line.strip()
-        if line.startswith("Device "):
-            parts = line.split(" ", 2)
-            if len(parts) >= 3:
-                mac = parts[1].strip()
-                name = parts[2].strip()
+    for mac, info in seen_macs.items():
+        name = info["name"]
+        rssi = info["rssi"]
 
-                entry = {
-                    "mac": mac,
-                    "name": name,
-                    "rssi": "N/A",
-                    "class": "Unknown"
-                }
-                scan_results.append(entry)
-                _emit(callback, f"[+] BT Device Discovered: {name} (MAC: {mac})")
+        # If name is still just the MAC (no friendly name broadcast), label it unknown
+        if name.replace("-", ":").upper() == mac.upper():
+            name = "Unknown Device"
+        _, device_class = _get_device_info(mac)
 
-    result_data = {
-        "devices_found": len(scan_results),
-        "scan_results": scan_results
-    }
+        entry = {
+            "mac": mac,
+            "name": name,
+            "rssi": rssi,
+            "class": device_class
+        }
+        scan_results.append(entry)
+        _emit(callback, f"[+] BT Device Discovered: {name} (MAC: {mac}, RSSI: {rssi}, Type: {device_class})")
 
-    _emit(callback, f"[+] Bluetooth spectrum sweep complete. Found {len(scan_results)} devices.")
-    _emit(callback, "[+] Scan complete. Correlating threat signatures.")
+        result_data = {
+            "devices_found": len(scan_results),
+            "scan_results": scan_results
+        }
 
-    logger.info(f"{module_name} completed successfully with {len(scan_results)} devices found.")
-    return create_result(module_name, "success", data=result_data)
+        _emit(callback, f"[+] Bluetooth spectrum sweep complete. Found {len(scan_results)} devices.")
+        _emit(callback, "[+] Scan complete. Correlating threat signatures.")
+
+        logger.info(f"{module_name} completed successfully with {len(scan_results)} devices found.")
+        return create_result(module_name, "success", data=result_data)

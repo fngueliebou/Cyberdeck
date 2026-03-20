@@ -33,6 +33,35 @@
         "tls_audit": {
             "enabled": true,
             "default_target": ""
+        },
+        "exposure_analysis": {
+            "enabled": true,
+            "high_risk_ports": [21, 23, 445, 3389, 5900, 3306, 5432, 6379],
+            "port_weights": {
+                "21": 20,
+                "23": 20,
+                "445": 25,
+                "3389": 20,
+                "5900": 18,
+                "3306": 15,
+                "5432": 15,
+                "6379": 18,
+                "8080": 8
+            },
+            "max_service_bonus": 20,
+            "tls_issue_weight": 12,
+            "wifi_open_weight": 12,
+            "wifi_weak_weight": 8,
+            "bluetooth_unknown_weight": 5,
+            "arp_conflict_weight": 18,
+            "traffic_anomaly_weight": 10,
+            "scanner_detected_weight": 12,
+            "anomaly_weight_map": {
+                "CRITICAL": 25,
+                "HIGH": 15,
+                "MEDIUM": 8,
+                "LOW": 4
+            }
         }
     },
     "dashboard": {

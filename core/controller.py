@@ -13,6 +13,7 @@ from core.event_bus import (
     SCAN_COMPLETED
 )
 from utils.config_loader import load_config
+from utils.result_handler import save_result
 
 HISTORY_FILE = "logs/history.json"
 
@@ -60,6 +61,14 @@ class SystemController:
                 
             # Execute the heavy module task
             payload = target_func(**kwargs)
+
+            # Persist JSON result into /results for report rendering
+            if isinstance(payload, dict):
+                save_result(
+                    payload,
+                    self.config.get("system", {}).get("results_dir", "results")
+                )
+
         except Exception as e:
             print(f"[{module_name} Error]: {e}")
             payload = {"status": "error", "error": str(e)}
