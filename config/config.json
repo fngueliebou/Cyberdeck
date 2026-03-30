@@ -35,6 +35,19 @@
             "enabled": true,
             "default_target": ""
         },
+        "hwmon_telemetry": {
+            "enabled": true,
+            "sampling_interval": 2,
+            "sample_count": 30,
+            "cpu_temp_threshold": 80,
+            "battery_threshold": 20,
+            "alert_on_throttle": true,
+            "collect_power_draw": true,
+            "performance_baseline_path": "logs/hw_perf_baseline.json"
+        },
+        "cve_matcher": {
+            "enabled": true
+        },
         "exposure_analysis": {
             "enabled": true,
             "high_risk_ports": [21, 23, 445, 3389, 5900, 3306, 5432, 6379],
@@ -63,6 +76,24 @@
                 "MEDIUM": 8,
                 "LOW": 4
             }
+        },
+        "osint": {
+            "dev_mode": false,
+            "enable_external": true,
+            "allowed_domains": [
+                "tesla.com",
+                "mit.edu",
+                "owasp.org",
+                "esaip.org"
+            ],
+            "dns_enabled": true,
+            "interface": "wlan0",
+            "duration": 30,
+            "whois_enabled": true,
+            "ct_enabled": true,
+            "harvester_enabled": true,
+            "harvester_timeout": 120,
+            "maltego_export": true
         }
     },
     "dashboard": {

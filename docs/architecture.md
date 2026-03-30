@@ -1,6 +1,6 @@
 # CyberDeck OS v2.0 - System Architecture
 
-This document is the complete technical reference for the CyberDeck OS v2.0 architecture. It covers every layer of the system — from boot to scan output — including threading, event flow, config loading, persistence, and lockdown behaviour.
+This document is the complete technical reference for the CyberDeck OS v2.0 architecture. It covers every layer of the system — from boot to scan output - including threading, event flow, config loading, persistence, and lockdown behaviour.
 
 ---
 
@@ -19,7 +19,8 @@ Three principles govern the design:
 ## Folder Structure
 
 ```
-CyberDeck-ESAIP/
+
+Cyberdeck/
 ├── launcher.py               # Primary entry point (GUI boot)
 ├── menu.py                   # Legacy CLI entry point
 ├── requirements.txt
@@ -38,12 +39,20 @@ CyberDeck-ESAIP/
 ├── mode_select/              # View layer
 │   ├── web_ui.py             # Primary Flask web UI (active)
 │   └── main_window.py        # Legacy Tkinter GUI (retained, not invoked)
+|
+├── static/   
+│   ├── script.js             # Bahavior/logic
+│   └── style.css             # Styling/appearance
 │
 ├── modules/                  # Scan modules (implement the run() contract)
 │   ├── arp_monitor.py
 │   ├── anomaly_detect.py
 │   ├── bluetooth_recon.py
+│   ├── cve_matcher.py
 │   ├── dashboard.py
+│   ├── osnit_recon_engine.py   
+│   ├── hwmon_telemetry.py
+│   ├── exposer_analysis.py
 │   ├── lan_scan.py
 │   ├── passive_monitor.py
 │   ├── pentest_tools.py
@@ -115,18 +124,21 @@ menu.py
 
 The primary UI. Serves the web dashboard at `http://0.0.0.0:<port>` (port from `config["dashboard"]["port"]`).
 
-| Route | Method | Description |
-|---|---|---|
-| `/` | GET | Main dashboard (module buttons, live console, telemetry) |
-| `/reports` | GET | Builds and renders the global executive report |
-| `/reports/global` | GET | Returns the generated global HTML report |
-| `/report/<filename>` | GET | Generates and returns an HTML report for a specific result JSON |
-| `/api/status` | GET | Returns live `api_state` JSON (ops, entities, risk, active module, lockdown) |
-| `/api/run` | POST | Dispatches a module via the controller. Body: `{"module": "<name>", "target": "<ip>"}` |
-| `/api/lockdown` | POST | Toggles emergency lockdown on/off |
-| `/api/results/list` | GET | Returns a sorted list of result JSON filenames |
 
-Subscribes to 4 EventBus events: `MODULE_STARTED`, `MODULE_STOPPED`, `RISK_UPDATED`, `HISTORY_UPDATED`.
+| Route                | Method | Description                                                                           |
+| -------------------- | ------ | ------------------------------------------------------------------------------------- |
+| `/`                  | GET    | Main dashboard (module buttons, live console, telemetry)                              |
+| `/reports`           | GET    | Builds and renders the global executive report                                        |
+| `/reports/global`    | GET    | Returns the generated global HTML report                                              |
+| `/report/<filename>` | GET    | Generates and returns an HTML report for a specific result JSON                       |
+| `/api/status`        | GET    | Returns live`api_state` JSON (ops, entities, risk, active module, lockdown)           |
+| `/api/run`           | POST   | Dispatches a module via the controller. Body:`{"module": "<name>", "target": "<ip>"}` |
+| `/api/lockdown`      | POST   | Toggles emergency lockdown on/off                                                     |
+| `/api/results/list`  | GET    | Returns a sorted list of result JSON filenames                                        |
+
+Subscribes to 5 EventBus events: `MODULE_STARTED`, `MODULE_STOPPED`, `RISK_UPDATED`, `HISTORY_UPDATED` `SCAN_COMPLETED`
+
+The **\`**SCAN\_COMPLETED**\`** subscription stores the latest module result in **\`**api\_state["latest\_result"]**\`** so the browser can render visual charts (Chart.js) automatically after Hardware Monitor or CVE Matcher scans complete.
 
 All module dispatch goes through `controller.dispatch_module()`, maintaining the same thread-safety and history archival as the original Tkinter path.
 
@@ -170,13 +182,14 @@ _module_worker (runs in daemon thread):
 
 `AppState` is a thread-safe singleton holding the system's source of truth:
 
-| Field | Type | Description |
-|---|---|---|
-| `active_threads` | `dict` | Maps module name → thread object |
-| `telemetry` | `dict` | `{total_operations, entities_tracked, breakdown}` |
-| `risk_score` | `int` | 0–100, updated by RiskEngine |
-| `last_scan_data` | `dict` | Raw data from the most recent recon scan |
-| `is_locked_down` | `bool` | Blocks all controller dispatch when True |
+
+| Field            | Type   | Description                                       |
+| ---------------- | ------ | ------------------------------------------------- |
+| `active_threads` | `dict` | Maps module name → thread object                 |
+| `telemetry`      | `dict` | `{total_operations, entities_tracked, breakdown}` |
+| `risk_score`     | `int`  | 0–100, updated by RiskEngine                     |
+| `last_scan_data` | `dict` | Raw data from the most recent recon scan          |
+| `is_locked_down` | `bool` | Blocks all controller dispatch when True          |
 
 Every mutation method publishes a corresponding EventBus event. No external code reads raw state — everything reacts to events.
 
@@ -188,19 +201,21 @@ Thread-safe Pub/Sub singleton. All cross-component communication flows through h
 
 **Full event catalogue:**
 
-| Event | Published by | Subscribed by | Payload |
-|---|---|---|---|
-| `SCAN_REQUESTED` | Controller | — | `module_name` (str) |
-| `MODULE_STARTED` | Controller | MainWindow | `module_name` (str) |
-| `MODULE_STOPPED` | Controller | MainWindow | `module_name` (str) |
-| `SCAN_COMPLETED` | Controller | MainWindow, RiskEngine | `history_record` (dict) |
-| `RISK_UPDATED` | RiskEngine | MainWindow | `score` (int) |
-| `HISTORY_UPDATED` | AppState | MainWindow | `telemetry` (dict) |
-| `TOPOLOGY_UPDATED` | AppState | — | `scan_data` (dict) |
-| `DEVICE_DETECTED` | modules (optional) | RiskEngine | `device_info` (dict) |
-| `HONEYPOT_HIT` | modules (optional) | RiskEngine | `hit_info` (dict) |
+
+| Event              | Published by       | Subscribed by         | Payload                 |
+| ------------------ | ------------------ | --------------------- | ----------------------- |
+| `SCAN_REQUESTED`   | Controller         | —                    | `module_name` (str)     |
+| `MODULE_STARTED`   | Controller         | MainWindow            | `module_name` (str)     |
+| `MODULE_STOPPED`   | Controller         | MainWindow            | `module_name` (str)     |
+| `SCAN_COMPLETED`   | Controller         | web_ui.py, RiskEngine | `history_record` (dict) |
+| `RISK_UPDATED`     | RiskEngine         | MainWindow            | `score` (int)           |
+| `HISTORY_UPDATED`  | AppState           | MainWindow            | `telemetry` (dict)      |
+| `TOPOLOGY_UPDATED` | AppState           | —                    | `scan_data` (dict)      |
+| `DEVICE_DETECTED`  | modules (optional) | RiskEngine            | `device_info` (dict)    |
+| `HONEYPOT_HIT`     | modules (optional) | RiskEngine            | `hit_info` (dict)       |
 
 Usage:
+
 ```python
 event_bus.subscribe("SCAN_COMPLETED", my_callback)
 event_bus.publish("SCAN_COMPLETED", payload)
@@ -214,12 +229,13 @@ event_bus.publish("SCAN_COMPLETED", payload)
 
 **Scoring table:**
 
-| Signal | Points |
-|---|---|
-| Each open port found in a LAN scan | +5 |
-| Each weak-crypto (WEP/Open) WiFi network | +10 |
-| Each unknown/new device detected | +15 |
-| Each honeypot hit | +5 |
+
+| Signal                                   | Points |
+| ---------------------------------------- | ------ |
+| Each open port found in a LAN scan       | +5     |
+| Each weak-crypto (WEP/Open) WiFi network | +10    |
+| Each unknown/new device detected         | +15    |
+| Each honeypot hit                        | +5     |
 
 Score is capped at 100. The result is pushed to `AppState.risk_score`, which fires `RISK_UPDATED`. `MainWindow` then colour-codes the display: green (<40), orange (<75), red (≥75).
 
@@ -237,17 +253,18 @@ This means even without any user interaction, the system maintains an up-to-date
 
 All modules implement the same contract: `run(config, callback=None, **kwargs) -> dict`.
 
-| Module | File | Key Technology | Root Required |
-|---|---|---|---|
-| Passive Monitor | `modules/passive_monitor.py` | Scapy `sniff()` — multi-protocol; detects ARP spoof, TCP port scan (15+ ports), ICMP flood (50+ pkts) | Yes |
-| ARP Monitor | `modules/arp_monitor.py` | Scapy BPF `"arp"` filter; IP→MAC trust table; flags MAC changes as MITM conflicts | Yes |
-| LAN Scanning | `modules/lan_scan.py` | `python-nmap` ping sweep (`-sn`) + fast port scan (`-F -sV -T4`) | Yes |
-| WiFi Audit | `modules/wifi_audit.py` | `nmcli` subprocess; sorts by signal; flags `WEAK_CRYPTO` / `OPEN_NETWORK` | No |
-| Bluetooth Recon | `modules/bluetooth_recon.py` | `bluetoothctl devices` subprocess | No |
-| TLS Audit | `modules/tls_audit.py` | stdlib `ssl` only — cert expiry, self-signed, hostname, deprecated TLS version | No |
-| Pentest Toolkit | `modules/pentest_tools.py` | Metasploit MSFRPC (`pymetasploit3`); falls back to port-to-exploit simulation | No |
-| Anomaly Detection | `modules/anomaly_detect.py` | 7 heuristic rules on `logs/history.json`; optional Gemini AI narrative | No |
-| Reports | `modules/dashboard.py` | Reads history + results dir; generates HTML via `report_generator.py` | No |
+
+| Module            | File                         | Key Technology                                                                                        | Root Required |
+| ----------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- | ------------- |
+| Passive Monitor   | `modules/passive_monitor.py` | Scapy`sniff()` — multi-protocol; detects ARP spoof, TCP port scan (15+ ports), ICMP flood (50+ pkts) | Yes           |
+| ARP Monitor       | `modules/arp_monitor.py`     | Scapy BPF`"arp"` filter; IP→MAC trust table; flags MAC changes as MITM conflicts                     | Yes           |
+| LAN Scanning      | `modules/lan_scan.py`        | `python-nmap` ping sweep (`-sn`) + fast port scan (`-F -sV -T4`)                                      | Yes           |
+| WiFi Audit        | `modules/wifi_audit.py`      | `nmcli` subprocess; sorts by signal; flags `WEAK_CRYPTO` / `OPEN_NETWORK`                             | No            |
+| Bluetooth Recon   | `modules/bluetooth_recon.py` | `bluetoothctl devices` subprocess                                                                     | No            |
+| TLS Audit         | `modules/tls_audit.py`       | stdlib`ssl` only — cert expiry, self-signed, hostname, deprecated TLS version                        | No            |
+| Pentest Toolkit   | `modules/pentest_tools.py`   | Metasploit MSFRPC (`pymetasploit3`); falls back to port-to-exploit simulation                         | No            |
+| Anomaly Detection | `modules/anomaly_detect.py`  | 7 heuristic rules on`logs/history.json`; optional Gemini AI narrative                                 | No            |
+| Reports           | `modules/dashboard.py`       | Reads history + results dir; generates HTML via`report_generator.py`                                  | No            |
 
 ---
 
@@ -256,10 +273,12 @@ All modules implement the same contract: `run(config, callback=None, **kwargs) -
 Every module runs in its own **daemon thread** spawned by the controller. Daemon threads are automatically killed if the main process exits.
 
 **Why daemon threads:**
+
 - The GUI remains fully responsive during long scans (Scapy capture, Nmap sweep).
 - A crash inside a module does not bring down the whole application — the controller's `finally` block always executes.
 
 **Thread safety rules:**
+
 - Modules communicate back to the UI exclusively via `callback("text")`, which internally calls `root.after(0, fn)` — the Tkinter-safe deferred execution mechanism.
 - All `AppState` mutations are protected with `threading.Lock`.
 - The EventBus delivers events from any thread; subscribers that update Tkinter widgets must use `root.after(0, ...)`.
@@ -281,12 +300,14 @@ Boot
 ```
 
 Modules read their own slice:
+
 ```python
 mod_config = config.get("modules", {}).get("module_name", {})
 interface  = mod_config.get("interface", "eth0")
 ```
 
 The Gemini API key lookup order (in `anomaly_detect.py`):
+
 ```
 os.environ.get("GEMINI_API_KEY")
   or config["system"]["gemini_api_key"]
@@ -357,15 +378,16 @@ User clicks [ DISENGAGE LOCKDOWN ]
 
 The `anomaly_detect` module analyses the last 20 records from `logs/history.json` against 7 rules:
 
-| Rule | Severity | Trigger condition |
-|---|---|---|
-| `HIGH_ERROR_RATE` | HIGH | >50% of last 20 ops returned `status: error` |
-| `ARP_SPOOFING_DETECTED` | CRITICAL | `passive_monitor` or `arp_monitor` logged ARP conflicts |
-| `PORT_SCAN_ACTIVITY` | HIGH | `passive_monitor` found entries in `scanners_detected` |
-| `ICMP_FLOOD_DETECTED` | MEDIUM | `passive_monitor` logged ICMP protocol anomalies |
-| `WEAK_WIFI_NETWORKS` | MEDIUM | `wifi_audit` found `WEAK_CRYPTO` or `OPEN_NETWORK` flags |
-| `LARGE_LAN_FOOTPRINT` | MEDIUM | LAN scan found 20+ live hosts |
-| `HIGH_RISK_PORTS_OPEN` | HIGH | Ports 21/23/445/3389/5900 open on any LAN host |
+
+| Rule                    | Severity | Trigger condition                                        |
+| ----------------------- | -------- | -------------------------------------------------------- |
+| `HIGH_ERROR_RATE`       | HIGH     | >50% of last 20 ops returned`status: error`              |
+| `ARP_SPOOFING_DETECTED` | CRITICAL | `passive_monitor` or `arp_monitor` logged ARP conflicts  |
+| `PORT_SCAN_ACTIVITY`    | HIGH     | `passive_monitor` found entries in `scanners_detected`   |
+| `ICMP_FLOOD_DETECTED`   | MEDIUM   | `passive_monitor` logged ICMP protocol anomalies         |
+| `WEAK_WIFI_NETWORKS`    | MEDIUM   | `wifi_audit` found `WEAK_CRYPTO` or `OPEN_NETWORK` flags |
+| `LARGE_LAN_FOOTPRINT`   | MEDIUM   | LAN scan found 20+ live hosts                            |
+| `HIGH_RISK_PORTS_OPEN`  | HIGH     | Ports 21/23/445/3389/5900 open on any LAN host           |
 
 If `GEMINI_API_KEY` is set, the flagged rules are sent to `gemini-pro` and a threat narrative is appended to the console output.
 
@@ -373,12 +395,13 @@ If `GEMINI_API_KEY` is set, the flagged rules are sent to `gemini-pro` and a thr
 
 ## File Output Locations
 
-| Output | Path | Created by |
-|---|---|---|
-| Daily rotating log | `logs/cyberdeck_YYYYMMDD.log` | `utils/logger.py` |
-| Session history | `logs/history.json` | `core/controller.py` |
-| Per-scan JSON | `results/<module>_<YYYYMMDD_HHMMSS>.json` | `core/controller.py` |
-| HTML report | `results/report_<timestamp>.html` | `utils/report_generator.py` |
-| Packet captures | `logs/pcaps/capture_<timestamp>.pcap` | `modules/passive_monitor.py` |
+
+| Output             | Path                                      | Created by                   |
+| ------------------ | ----------------------------------------- | ---------------------------- |
+| Daily rotating log | `logs/cyberdeck_YYYYMMDD.log`             | `utils/logger.py`            |
+| Session history    | `logs/history.json`                       | `core/controller.py`         |
+| Per-scan JSON      | `results/<module>_<YYYYMMDD_HHMMSS>.json` | `core/controller.py`         |
+| HTML report        | `results/report_<timestamp>.html`         | `utils/report_generator.py`  |
+| Packet captures    | `logs/pcaps/capture_<timestamp>.pcap`     | `modules/passive_monitor.py` |
 
 All paths under `logs/` and `results/` are gitignored.

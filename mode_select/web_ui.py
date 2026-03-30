@@ -21,7 +21,10 @@ from modules import (
     passive_monitor,
     arp_monitor,
     tls_audit,
-    exposure_analysis
+    exposure_analysis,
+    hwmon_telemetry,
+    cve_matcher,
+    osint_recon_engine
 )
 from utils.report_generator import generate_report
 
@@ -34,7 +37,8 @@ api_state = {
     "risk_level": 0,
     "ops": 0,
     "entities": 0,
-    "lockdown": False
+    "lockdown": False,
+    "latest_result": {}
 }
 
 # Define the runnable modules mapping
@@ -48,6 +52,9 @@ MODULES = {
     "Exposure Analysis": exposure_analysis.run,
     "Pentest Toolkit": pentest_tools.run,
     "Anomaly Detection": anomaly_detect.run,
+    "Hardware Monitor": hwmon_telemetry.run,
+    "CVE Matcher": cve_matcher.run,
+    "OSINT Recon Engine": osint_recon_engine.run,
     "Reports": dashboard.run
 }
 
@@ -75,10 +82,16 @@ def on_telemetry_update(telemetry: dict):
     api_state["ops"] = telemetry.get('total_operations', 0)
     api_state["entities"] = telemetry.get('entities_tracked', 0)
 
+def on_scan_completed(record: dict):
+    module = record.get("module", "")
+    data = record.get("raw_data", {}).get("data", {})
+    api_state["latest_result"] = {"module": module, "data": data}
+
 event_bus.subscribe("MODULE_STARTED", on_module_start)
 event_bus.subscribe("MODULE_STOPPED", on_module_stop)
 event_bus.subscribe("RISK_UPDATED", on_risk_update)
 event_bus.subscribe("HISTORY_UPDATED", on_telemetry_update)
+event_bus.subscribe("SCAN_COMPLETED", on_scan_completed)
 
 # --- Routes ---
 

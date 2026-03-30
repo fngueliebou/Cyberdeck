@@ -1,0 +1,360 @@
+:root {
+    --bg-main: #0D1117;
+    --bg-panel: #010409;
+    --border: #30363D;
+    --text-main: #C9D1D9;
+    --accent-cyan: #00FFFF;
+    --accent-green: #4ADE80;
+    --accent-orange: #F59E0B;
+    --accent-red: #FF4444;
+    --font-mono: 'Courier New', Courier, monospace;
+}
+
+body {
+    background-color: var(--bg-main);
+    color: var(--text-main);
+    font-family: var(--font-mono);
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    box-sizing: border-box;
+}
+
+.visual-panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 15px;
+    margin-top: 20px;
+}
+
+.visual-panel h2 {
+    color: var(--accent-cyan);
+    font-size: 1rem;
+    margin: 0 0 15px 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.charts-row {
+    display: flex;
+    gap: 15px;
+    flex-wrap: wrap;
+}
+
+.chart-box {
+    flex: 1;
+    min-width: 180px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    padding: 10px;
+}
+
+.chart-box h3 {
+    color: var(--accent-orange);
+    font-size: 0.8rem;
+    margin: 0 0 8px 0;
+    text-align: center;
+}
+
+.cve-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+.cve-table th {
+    color: var(--accent-cyan);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 8px;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.cve-table td {
+    padding: 5px 8px;
+    border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+    vertical-align: top;
+}
+
+.header {
+    background-color: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 15px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.header h1 {
+    color: var(--accent-cyan);
+    margin: 0;
+    font-size: 1.5rem;
+    text-shadow: 0 0 5px rgba(0, 255, 255, 0.3);
+}
+
+.header-controls {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+}
+
+.sys-status {
+    color: var(--accent-green);
+    font-weight: bold;
+    font-size: 1.2rem;
+}
+
+.btn {
+    background: var(--bg-panel);
+    color: var(--text-main);
+    border: 1px solid var(--border);
+    padding: 10px 15px;
+    font-family: var(--font-mono);
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn:hover {
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    border-color: var(--border) !important;
+    color: var(--text-main) !important;
+}
+
+.btn-lockdown {
+    color: var(--accent-orange);
+    border-color: var(--accent-orange);
+}
+
+.btn-lockdown:hover,
+.btn-lockdown.active {
+    background: var(--accent-red);
+    color: var(--bg-panel);
+    border-color: var(--accent-red);
+}
+
+.btn-nav {
+    color: var(--accent-cyan);
+    text-decoration: none;
+    display: inline-block;
+}
+
+.workspace {
+    display: flex;
+    gap: 20px;
+    flex: 1;
+    min-height: 0;
+}
+
+.sidebar {
+    width: 250px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+}
+
+.sidebar h2 {
+    color: var(--accent-cyan);
+    font-size: 1.1rem;
+    margin-top: 0;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+}
+
+.sidebar .btn {
+    width: 100%;
+    text-align: left;
+}
+
+.console-container {
+    flex: 1;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+}
+
+.console-header {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-main);
+    font-weight: bold;
+    text-align: center;
+}
+
+.console-output {
+    flex: 1;
+    padding: 15px;
+    overflow-y: auto;
+    color: var(--accent-green);
+    white-space: pre-wrap;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
+
+.telemetry-pane {
+    width: 300px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.telemetry-pane h2 {
+    color: var(--accent-orange);
+    font-size: 1.1rem;
+    margin-top: 0;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+}
+
+.stat-box {
+    background: rgba(255, 255, 255, 0.05);
+    padding: 10px;
+    border: 1px solid var(--border);
+}
+
+.footer {
+    margin-top: 20px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 15px;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.target-input {
+    flex: 1;
+    background: var(--bg-main);
+    color: var(--accent-cyan);
+    border: 1px solid var(--border);
+    padding: 10px;
+    font-family: var(--font-mono);
+    font-size: 1rem;
+}
+
+.target-input:focus {
+    outline: none;
+    border-color: var(--accent-cyan);
+}
+
+.risk-box {
+    margin-top: 20px;
+    border-color: var(--accent-green);
+}
+
+.telemetry-risk {
+    color: var(--accent-green);
+    font-weight: bold;
+    font-size: 1.2rem;
+}
+
+.readiness-box {
+    max-width: 220px;
+}
+
+.readiness-score {
+    text-align: center;
+    margin-top: 6px;
+    font-size: 1.1rem;
+    font-weight: bold;
+}
+
+.metrics-row {
+    display: flex;
+    gap: 15px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.metric-box {
+    min-width: 160px;
+}
+
+.metric-value {
+    text-align: center;
+    font-size: 1.4rem;
+    font-weight: bold;
+    margin: 8px 0;
+}
+
+.metric-subtext {
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--accent-cyan);
+}
+
+.power-value {
+    color: var(--accent-cyan);
+}
+
+.power-subtext {
+    color: var(--accent-orange);
+}
+
+.risk-status-box {
+    flex: 2;
+    min-width: 200px;
+}
+
+.risk-status-row {
+    display: flex;
+    gap: 10px;
+    justify-content: space-around;
+    margin-top: 10px;
+}
+
+.risk-status-item {
+    text-align: center;
+}
+
+.risk-label {
+    font-size: 0.75rem;
+    color: var(--accent-cyan);
+    margin-bottom: 4px;
+}
+
+.risk-value {
+    font-weight: bold;
+    font-size: 0.9rem;
+}
+
+.severity-box {
+    max-width: 260px;
+}
+
+.cve-results-box {
+    flex: 3;
+}
+
+.cve-scroll {
+    overflow-y: auto;
+    max-height: 280px;
+}
+
+.cve-no-results {
+    display: none;
+    color: var(--accent-green);
+    padding: 10px;
+}
+
+.target-label {
+    color: var(--text-main);
+}
